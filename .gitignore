@@ -6,3 +6,7 @@ __pycache__/
 /缓存/
 /build/
 /dist/
+.DS_Store
+.AppleDouble
+*.log
+/tools/

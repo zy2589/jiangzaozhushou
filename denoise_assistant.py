@@ -265,8 +265,6 @@ def find_program(names: tuple[str, ...], bundled_name: str) -> str:
     for root in tuple(roots):
         roots.extend((root / "_internal", root.parent / "Resources", root.parent / "Resources" / "_internal"))
     candidates = [root / "tools" / preferred_name for root in dict.fromkeys(roots)]
-    if preferred_name != bundled_name:
-        candidates.extend(root / "tools" / bundled_name for root in dict.fromkeys(roots))
     for candidate in candidates:
         if candidate.is_file():
             return str(candidate)
@@ -290,6 +288,8 @@ def find_program(names: tuple[str, ...], bundled_name: str) -> str:
                 return str(candidate)
 
     for name in names:
+        if sys.platform != "win32" and name.lower().endswith(".exe"):
+            continue
         found = shutil.which(name)
         if found:
             return found
@@ -303,7 +303,8 @@ def find_program(names: tuple[str, ...], bundled_name: str) -> str:
 
 def configured_program(settings: dict, key: str, names: tuple[str, ...], bundled_name: str) -> str:
     configured = str(settings.get(key, "")).strip()
-    if configured and Path(configured).is_file():
+    if (configured and Path(configured).is_file()
+            and (sys.platform == "win32" or not configured.lower().endswith(".exe"))):
         return configured
     detected = find_program(names, bundled_name)
     # Replace stale saved paths so the UI and subsequent runs use the recovered
@@ -567,6 +568,8 @@ def _download_direct_media(url: str, report: Callable[[int | None, str], None]) 
         raw_name = raw_name.replace("\\", "/").rsplit("/", 1)[-1]
         raw_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", raw_name).strip(" .")[:160]
         content_type = headers.get_content_type().lower()
+        if content_type in {"text/html", "application/xhtml+xml", "application/json"}:
+            raise ProcessError("链接返回了网页或接口信息，请检查链接及登录权限。")
         suffix = Path(raw_name).suffix.lower()
         if suffix not in MEDIA_EXTS:
             guessed = mimetypes.guess_extension(content_type) or ""
@@ -581,6 +584,8 @@ def _download_direct_media(url: str, report: Callable[[int | None, str], None]) 
         try:
             with source.open("wb") as output:
                 while chunk := response.read(1024 * 1024):
+                    if not received and chunk[:256].lstrip().lower().startswith((b"<!doctype html", b"<html")):
+                        raise ProcessError("链接返回了网页，请检查链接及登录权限。")
                     output.write(chunk)
                     received += len(chunk)
                     now = time.monotonic()
@@ -588,10 +593,11 @@ def _download_direct_media(url: str, report: Callable[[int | None, str], None]) 
                         percent = round(received * 100 / total) if total > 0 else None
                         report(percent, "直链下载")
                         last_report = now
+                if not received or (total and received != total):
+                    raise ProcessError("下载文件为空或不完整，请重试。")
         except Exception:
             source.unlink(missing_ok=True)
             raise
-    report(100, "下载完成")
     return source
 
 
@@ -605,7 +611,7 @@ def _download_platform_media(
     folder.mkdir(parents=True, exist_ok=True)
     output_template = str(folder / "%(title).140B [%(id)s] %(epoch)s.%(ext)s")
     args = [
-        downloader, "--no-playlist", "--no-colors", "--newline",
+        downloader, "--no-playlist", "--no-colors", "--newline", "--progress",
         "--format", "bestvideo*+bestaudio/best",
         "--merge-output-format", "mkv",
         "--ffmpeg-location", ffmpeg,
@@ -617,7 +623,6 @@ def _download_platform_media(
         args.extend(("--js-runtimes", f"deno:{deno}"))
     args.append(url)
 
-    download_started_at = time.time()
     try:
         process = subprocess.Popen(
             args, cwd=str(APP_DIR), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -638,7 +643,7 @@ def _download_platform_media(
             if len(output_lines) > 80:
                 output_lines.pop(0)
             possible_path = Path(text_line.strip('"'))
-            if possible_path.is_file():
+            if possible_path.is_absolute() and possible_path.parent == folder and possible_path.is_file():
                 printed_paths.append(possible_path)
             match = re.search(r"(\d{1,3}(?:\.\d+)?)%", text_line)
             if match:
@@ -652,19 +657,22 @@ def _download_platform_media(
 
     for candidate in reversed(printed_paths):
         if candidate.is_file() and candidate.suffix.lower() in MEDIA_EXTS:
+            _check_download(candidate, settings)
             report(100, "下载完成")
             return candidate
-    candidates = sorted(
-        (path for path in folder.iterdir()
-         if path.is_file() and path.suffix.lower() in MEDIA_EXTS
-         and path.stat().st_mtime >= download_started_at - 1),
-        key=lambda path: path.stat().st_mtime,
-        reverse=True,
-    )
-    if candidates:
-        report(100, "下载完成")
-        return candidates[0]
     raise ProcessError("网页下载器结束了，但没有找到下载好的音视频文件。")
+
+
+def _check_download(path: Path, settings: dict) -> None:
+    try:
+        probe = run_command([
+            ffprobe_path(settings), "-v", "error", "-select_streams", "a:0",
+            "-show_entries", "stream=index", "-of", "csv=p=0", str(path),
+        ], timeout=30)
+    except ProcessError as exc:
+        raise ProcessError("下载内容无法识别为音视频，请检查链接、登录权限或文件完整性。") from exc
+    if not probe.stdout.strip():
+        raise ProcessError("下载的素材没有可处理的音轨。")
 
 
 def download_media_link(
@@ -675,13 +683,16 @@ def download_media_link(
         raise ProcessError("请粘贴以 http:// 或 https:// 开头的音视频链接。")
     if _url_is_direct_media(url):
         try:
-            return _download_direct_media(url, report)
+            source = _download_direct_media(url, report)
         except (OSError, ValueError, urllib.error.URLError, ProcessError) as exc:
             report(None, "直链下载失败，尝试网页解析")
             try:
                 return _download_platform_media(url, settings, report)
             except Exception as fallback_error:
                 raise ProcessError(f"直链下载失败：{exc}\n网页解析也失败：{fallback_error}") from fallback_error
+        _check_download(source, settings)
+        report(100, "下载完成")
+        return source
     return _download_platform_media(url, settings, report)
 
 
@@ -1030,6 +1041,7 @@ class DenoiseAssistant:
         self.resolve_timeline_info: dict | None = None
         self.resolve_track_options: list[dict] = []
         self.resolve_was_connected = False
+        self.last_resolve_launch = self.resolve_bridge.read_launch_request()
         self.cache_cleanup_count, self.cache_setup_error = cleanup_cache()
         self._configure_window()
         self.root.protocol("WM_DELETE_WINDOW", self.exit_assistant)
@@ -1115,9 +1127,19 @@ class DenoiseAssistant:
             pass
         self.root.update_idletasks()
 
+        height_limit = height
+        height = min(height_limit, self.body_content.winfo_reqheight())
+        y = max(0, (screen_h - height) // 2)
         self.root.geometry(f"{width}x{height}+{x}+{y}")
-        self.root.minsize(width, height)
-        self.root.maxsize(width, height)
+        self.root.minsize(width, 1)
+        self.root.maxsize(width, height_limit)
+
+        def fit_body(event: tk.Event) -> None:
+            target = min(height_limit, event.height)
+            if target != self.root.winfo_height():
+                self.root.geometry(f"{width}x{target}")
+
+        self.body_content.bind("<Configure>", fit_body, add="+")
         self.root.update_idletasks()
         self.scroll_canvas.yview_moveto(0.0)
 
@@ -1341,9 +1363,17 @@ class DenoiseAssistant:
 
     def _refresh_resolve_status(self) -> None:
         self.resolve_bridge.touch_client()
+        reopen = False
+        if sys.platform == "darwin":
+            request = self.resolve_bridge.read_launch_request()
+            if request and request != self.last_resolve_launch:
+                self.last_resolve_launch = request
+                self.root.deiconify()
+                self.root.lift()
+                reopen = True
         connected = self.resolve_bridge.is_connected()
         if connected:
-            if not self.resolve_was_connected:
+            if not self.resolve_was_connected or reopen:
                 self.resolve_status_label.configure(text="已连接", fg="#63d38a")
                 self.resolve_was_connected = True
                 self._request_resolve_timeline()

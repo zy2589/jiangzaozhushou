@@ -4,7 +4,7 @@
 -- the script also opens the desktop helper; restricted editions must start it manually.
 
 local MAILBOX_DIR = __DENOISE_MAILBOX_DIR__
-local SEP = "\\"
+local SEP = MAILBOX_DIR:sub(1, 1) == "/" and "/" or "\\"
 local REQUEST_FILE = MAILBOX_DIR .. SEP .. "request.lua"
 local RESPONSE_FILE = MAILBOX_DIR .. SEP .. "response.json"
 local HEARTBEAT_FILE = MAILBOX_DIR .. SEP .. "heartbeat.txt"
@@ -573,7 +573,7 @@ local function add_audio(requestId, payload)
                 error("第 " .. tostring(index) .. " 个降噪音频片段的位置或时长无效。")
             end
             local apiPath = filePath
-            if package.config:sub(1, 1) == "\\" then
+            if SEP == "\\" then
                 apiPath = filePath:gsub("/", "\\")
             end
             local mediaItem = try_import("MediaPool 路径列表", function()

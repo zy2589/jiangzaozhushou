@@ -140,12 +140,14 @@ class ResolveBridge:
         if launch_marker not in template:
             raise ResolveBridgeError("Resolve 脚本模板缺少桌面助手启动标记。")
         if sys.platform == "darwin":
-            if getattr(sys, "frozen", False):
-                executable = Path(sys.executable).resolve()
-                app_bundle = next((parent for parent in executable.parents if parent.suffix == ".app"), None)
-                if app_bundle is None:
-                    raise ResolveBridgeError("无法确定降噪助手的 macOS 应用路径。")
-                command = f"/usr/bin/open -a {shlex.quote(str(app_bundle))}"
+            executable = Path(sys.executable).resolve()
+            app_bundle = next((parent for parent in executable.parents
+                               if parent.suffix == ".app" and (getattr(sys, "frozen", False) or
+                               (parent / "Contents/MacOS/DenoiseAssistant").is_file())), None)
+            if app_bundle is not None:
+                command = f"/usr/bin/open {shlex.quote(str(app_bundle))}"
+            elif getattr(sys, "frozen", False):
+                raise ResolveBridgeError("无法确定降噪助手的 macOS 应用路径。")
             else:
                 launcher = Path(__file__).resolve().parent / "launch_assistant.pyw"
                 command = ("nohup " + shlex.join([sys.executable, str(launcher)])
