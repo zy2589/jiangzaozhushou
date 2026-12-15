@@ -30,7 +30,9 @@ python3 launch_assistant.pyw
 
 ## 仓库自动构建与下载
 
-打开 [Build macOS Apple Silicon](https://github.com/zy2589/jiangzaozhushou/actions/workflows/build-macos.yml)，选择成功的构建，在 Artifacts 中下载 `DenoiseAssistant-macOS-arm64`。其中包含应用 ZIP、SHA-256 文件和 `BUILD-MANIFEST.json`。下载 Actions 构建产物需要登录 GitHub，产物保留 30 天。
+从 [macOS 2026-12-15 Release](https://github.com/zy2589/jiangzaozhushou/releases/tag/macOS-v2026.12.15) 下载 `DenoiseAssistant-macOS-arm64-f0be0350.zip`。同一页面提供 SHA-256 校验文件、`BUILD-MANIFEST.json` 和完整安全审核报告。
+
+后续开发构建可打开 [Build macOS Apple Silicon](https://github.com/zy2589/jiangzaozhushou/actions/workflows/build-macos.yml)，选择成功的构建，在 Artifacts 中下载 `DenoiseAssistant-macOS-arm64`。下载 Actions 构建产物需要登录 GitHub，产物保留 30 天。
 
 解压应用 ZIP，将“降噪助手.app”放到 `~/Applications`。这个版本适用于 macOS 14 及以上的 Apple 芯片 Mac，Intel 构建尚未提供。最低系统版本同时考虑了随包 Tcl 9 拖放库的要求。应用使用临时签名，尚无 Developer ID 签名和 Apple 公证。
 
@@ -92,6 +94,6 @@ Resolve 工作缓存位于 `Cache/DaVinciResolve`，超过 7 天的工作文件�
 
 ## 安全审核状态
 
-2026 年 12 月 15 日开始对当前 Mac 源码及本机安装版重新审核，覆盖输入注入、文件边界、下载和网络、Resolve 通信、启动权限、依赖及制品。审核以先同步到远端的提交为基线，只执行检查，不修改应用源码或安装环境。
+2026 年 12 月 15 日已完成本轮限定范围的审核，覆盖输入注入、文件边界、下载和网络、Resolve 通信、启动权限、依赖及制品。完整记录见 [Mac 版安全审核报告](docs/security/降噪助手安全审核报告-20261215.md) 和 [PNG 全文长图](docs/security/exports/降噪助手安全审核报告-20261215-完整版.png)。报告记录 9 项发现和 13 项隔离检查，本轮没有修复其中的应用风险，不构成全软件安全验收通过。
 
-现有 [SECURITY_AUDIT.md](SECURITY_AUDIT.md) 和 `SECURITY_AUDIT.png` 为历史材料，其中的 Windows 启动器、构建校验及依赖描述不能作为当前 Mac 安装版已通过审核的证据。新报告完成前，本分支不作“全面安全”或“没有高危问题”的结论。
+现有 [SECURITY_AUDIT.md](SECURITY_AUDIT.md) 和 `SECURITY_AUDIT.png` 为历史材料，其中的 Windows 启动器、构建校验及依赖描述不能作为当前 Mac 安装版已通过审核的证据。
