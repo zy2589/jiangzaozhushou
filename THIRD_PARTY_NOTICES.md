@@ -40,4 +40,12 @@
 
 ## PyInstaller
 
-Windows EXE 和 macOS 应用包均使用 PyInstaller 打包。PyInstaller 使用 GPL-2.0-or-later 与 Bootloader Exception；详见[官方许可说明](https://pyinstaller.org/en/stable/license.html)。
+历史 Windows 构建使用 PyInstaller。PyInstaller 使用 GPL-2.0-or-later 与 Bootloader Exception；详见[官方许可说明](https://pyinstaller.org/en/stable/license.html)。当前 Mac 构建不通过 PyInstaller 打包本项目，但上游 yt-dlp 独立程序包含它自己的打包组件，许可见随附的第三方许可汇总。
+
+## 当前 Mac 构建
+
+Mac 构建通过 Python Standalone Builds 打包 CPython 3.13.18、Tcl/Tk 及其依赖。固定使用 20261211 的 Apple 芯片运行时，保留归档内的许可证文件。项目来源见 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)。
+
+当前构建输入和 SHA-256 见 `ci/macos-dependencies.json`。DeepFilterNet 上游未发布该历史资产的 SHA-256，清单使用已取得资产的本地实测摘要固定内容，构建时仍要求逐字节匹配。
+
+FFmpeg 与 FFprobe 不包含在当前 Actions 的应用产物中。用户需自行安装。此前在本机手动封装的应用包含另一份 FFmpeg，这一历史安装状态不能用于说明当前仓库构建产物的组成。

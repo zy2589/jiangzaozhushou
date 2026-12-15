@@ -2,7 +2,7 @@
 
 本分支保存清理后的 macOS 源码，支持本地音频、视频和链接下载降噪，也支持通过 DaVinci Resolve 脚本处理时间线音频。
 
-当前维护分支为 [macos-cleanup-20261214](https://github.com/zy2589/jiangzaozhushou/tree/macos-cleanup-20261214)。这是源码分支，未附带可下载安装的 Mac 应用，也不包含自动构建流程。此前仓库中的 Windows 发布包和历史说明不代表本分支的 Mac 发行状态。
+当前维护分支为 [macos-cleanup-20261214](https://github.com/zy2589/jiangzaozhushou/tree/macos-cleanup-20261214)。源码在 GitHub Actions 中构建为 Apple 芯片版 Mac 应用。此前仓库中的 Windows 发布包和历史说明不代表本分支的 Mac 发行状态。
 
 本地素材的降噪由本机 DeepFilterNet 完成。链接下载需要联网，网页解析还可能获取 yt-dlp 的外部 JavaScript 组件。
 
@@ -28,7 +28,25 @@ Windows 安装包、Windows 启动文件、旧构建目录和缓存已从这份�
 python3 launch_assistant.pyw
 ```
 
-本分支未包含 Mac 应用打包脚本和已安装的独立应用包。
+## 仓库自动构建与下载
+
+打开 [Build macOS Apple Silicon](https://github.com/zy2589/jiangzaozhushou/actions/workflows/build-macos.yml)，选择成功的构建，在 Artifacts 中下载 `DenoiseAssistant-macOS-arm64`。其中包含应用 ZIP、SHA-256 文件和 `BUILD-MANIFEST.json`。下载 Actions 构建产物需要登录 GitHub，产物保留 30 天。
+
+解压应用 ZIP，将“降噪助手.app”放到 `~/Applications`。这个版本适用于 Apple 芯片，Intel 构建尚未提供。应用使用临时签名，尚无 Developer ID 签名和 Apple 公证。
+
+应用自带 Python、Tk、DeepFilterNet、yt-dlp 和 Deno。FFmpeg 与 FFprobe 不随包分发，需要另行安装并让助手能够找到。Homebrew 用户可运行以下命令。
+
+```bash
+brew install ffmpeg
+```
+
+运行本分支的构建脚本也需要 Apple 芯片 Mac、Python 3.13 和 Xcode 命令行工具。构建不会使用本机应用目录或用户素材。
+
+```bash
+python3 build_macos.py --target aarch64-apple-darwin
+```
+
+依赖版本及摘要固定在 `ci/macos-dependencies.json`。Actions 执行归档完整性、签名结构、Tk/拖放库、启动进程和一秒测试音频降噪检查。构建成功不代表已完成完整界面、Resolve 时间线或安全验收。
 
 ## Resolve 时间线降噪
 
