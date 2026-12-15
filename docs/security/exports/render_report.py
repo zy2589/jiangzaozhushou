@@ -1,6 +1,7 @@
-"""Render the complete Markdown audit into a readable PNG; no network access."""
+"""Full report in the user's reference style: white paper and navy tables."""
 from pathlib import Path
 import hashlib
+import json
 import re
 import tempfile
 from urllib.parse import urljoin
@@ -9,23 +10,22 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "docs/security/降噪助手安全审核报告-20261215.md"
 OUTPUT = Path(__file__).with_name("降噪助手安全审核报告-20261215-完整版.png")
-W, M = 2000, 110
+W, M = 2200, 90
 CW = W - 2 * M
-REGULAR = "/System/Library/Fonts/STHeiti Light.ttc"
-BOLD = "/System/Library/Fonts/STHeiti Medium.ttc"
-fonts = {"body": ImageFont.truetype(REGULAR, 30),
-         "small": ImageFont.truetype(REGULAR, 25),
-         "table": ImageFont.truetype(REGULAR, 28),
-         "title": ImageFont.truetype(BOLD, 65),
-         "h2": ImageFont.truetype(BOLD, 42),
-         "h3": ImageFont.truetype(BOLD, 34),
-         "label": ImageFont.truetype(BOLD, 25)}
-INK, MUTED, BLUE = "#172B43", "#52687C", "#175A87"
-ops = []
-y = 0
-refs = []
+INK, NAVY, BLUE = "#2C394B", "#193659", "#2D5D88"
+BORDER, STRIPE = "#CFDBE5", "#F0F5FA"
+REGULAR = "/System/Library/Fonts/Hiragino Sans GB.ttc"
+BOLD = REGULAR
+fonts = {key: ImageFont.truetype(path, size, index=2 if key in {"title", "h2", "h3", "th"} else 0)
+         for key, path, size in [
+    ("body", REGULAR, 30), ("small", REGULAR, 26), ("table", REGULAR, 29),
+    ("title", BOLD, 58), ("h2", BOLD, 40), ("h3", BOLD, 33), ("th", BOLD, 29)]}
+ops, refs, rendered_paragraphs, findings = [], [], [], []
+y, rendered_rows = 90, 0
 source = SOURCE.read_text(encoding="utf-8")
 base = "https://github.com/zy2589/jiangzaozhushou/blob/macos-cleanup-20261214/docs/security/"
+NO_START = set("，。；：！？、）》】」』〕％,.!?;:%)]}")
+NO_END = set("（《【「『〔([{")
 
 def clean(text):
     def link(match):
@@ -37,139 +37,195 @@ def clean(text):
     return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", link, text).replace("`", "").replace("**", "")
 
 def wrap(text, font, width):
-    lines, line = [], ""
-    for char in text:
-        if char == "\n":
-            lines.append(line)
-            line = ""
-        elif line and font.getlength(line + char) > width:
-            lines.append(line)
-            line = char
-        else:
-            line += char
-    if line:
-        lines.append(line)
-    return lines or [""]
-
-def rect(box, fill, outline=None, radius=0):
-    ops.append(("rect", box, fill, outline, radius))
+    """Keep Latin words intact and avoid Chinese punctuation at line starts."""
+    output = []
+    for paragraph in text.split("\n"):
+        tokens = re.findall(r"[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*|[^A-Za-z0-9_]", paragraph)
+        line = ""
+        for token in tokens:
+            parts, part = [], ""
+            for char in token:
+                if part and font.getlength(part + char) > width:
+                    parts.append(part)
+                    part = ""
+                part += char
+            if part:
+                parts.append(part)
+            for part in parts:
+                if line and font.getlength(line + part) > width:
+                    if part[0] in NO_START:
+                        trailing_word = re.search(r"[A-Za-z0-9_]+(?:[-.][A-Za-z0-9_]+)*$", line)
+                        count = len(trailing_word[0]) if trailing_word else 1
+                        if font.getlength(line[-count:] + part) > width:
+                            count = 1
+                        moved, line = line[-count:], line[:-count]
+                        output.append(line.rstrip())
+                        line = moved + part
+                    else:
+                        moved = ""
+                        while line and line[-1] in NO_END:
+                            moved, line = line[-1] + moved, line[:-1]
+                        output.append(line.rstrip())
+                        line = moved + part.lstrip()
+                else:
+                    line += part
+        output.append(line.rstrip())
+    return output
 
 def text_block(text, x, top, width, kind="body", color=INK, leading=None):
     font = fonts[kind]
-    leading = leading or round(font.size * 1.65)
+    leading = leading or round(font.size * 1.53)
     lines = wrap(text, font, width)
     for index, line in enumerate(lines):
+        assert font.getlength(line) <= width + 1, (line, width)
         ops.append(("text", (x, top + index * leading), line, kind, color))
     return len(lines) * leading
 
-def paragraph(text):
+def paragraph(text, bullet=False):
     global y
-    y += text_block(clean(text), M, y, CW) + 24
+    rendered_paragraphs.append(text)
+    text = clean(text)
+    if bullet:
+        pieces = [piece for piece in re.split(r"(?<=。)", text) if piece.strip()]
+        for piece in pieces:
+            text_block("·", M, y, 35, "body")
+            y += text_block(piece, M + 35, y, CW - 35) + 24
+    else:
+        y += text_block(text, M, y, CW) + 27
 
-def table(rows):
+def heading(title, level=2):
     global y
-    count = len(rows[0])
-    widths = [int(CW * .19), int(CW * .81)] if count == 2 else [int(CW * .08), int(CW * .46), int(CW * .46)]
+    y += 35 if level == 2 else 26
+    kind = "h2" if level == 2 else "h3"
+    y += text_block(clean(title), M, y, CW, kind, NAVY if level == 2 else BLUE) + 27
+
+def table(rows, fractions):
+    global y, rendered_rows
+    widths = [round(CW * fraction) for fraction in fractions]
     widths[-1] = CW - sum(widths[:-1])
     for index, cells in enumerate(rows):
-        kind = "label" if index == 0 else "table"
-        pad, line_height = 22, 45
-        values = [clean(c) for c in cells]
-        row_height = max(len(wrap(v, fonts[kind], w - 2 * pad)) for v, w in zip(values, widths)) * line_height + 2 * pad
-        rect((M, y, W - M, y + row_height), "#E9F0F6" if index == 0 else ("#F7FAFC" if index % 2 else "#FFFFFF"), "#D6E1EB")
+        kind = "th" if index == 0 else "table"
+        pad, line_height, para_gap = 18, 43, 16
+        prepared = []
+        for cell, width in zip(cells, widths):
+            paragraphs = cell if isinstance(cell, list) else [cell]
+            if index:
+                rendered_paragraphs.extend(paragraphs)
+            values = [clean(value) for value in paragraphs]
+            height = sum(len(wrap(value, fonts[kind], width - 2 * pad)) * line_height for value in values)
+            prepared.append((values, height + max(0, len(values) - 1) * para_gap))
+        row_height = max(height for _, height in prepared) + 2 * pad
         x = M
-        for value, width in zip(values, widths):
-            text_block(value, x + pad, y + pad, width - 2 * pad, kind, BLUE if index == 0 else INK, line_height)
+        for (values, _), width in zip(prepared, widths):
+            fill = NAVY if index == 0 else (STRIPE if index % 2 == 0 else "#FFFFFF")
+            ops.append(("rect", (x, y, x + width, y + row_height), fill, BORDER))
+            top = y + pad
+            for value in values:
+                top += text_block(value, x + pad, top, width - 2 * pad, kind,
+                                  "#FFFFFF" if index == 0 else INK, line_height) + para_gap
             x += width
         y += row_height
-    y += 34
+        rendered_rows += bool(index)
+    y += 28
 
-rect((0, 0, W, 375), "#102C45")
-text_block("SECURITY REVIEW  /  macOS", M, 62, CW, "label", "#8CCBE5")
-text_block("降噪助手 Mac 版安全审核报告", M, 120, CW, "title", "#FFFFFF")
-text_block("2026 年 12 月 15 日 · 完整版 · 正文、证据与引用", M, 227, CW, "body", "#C7DCEB")
-text_block("审核状态：问题待修复，未出具全软件安全验收通过结论", M, 292, CW, "small", "#FFE0A8")
-y = 420
-for index, (number, label) in enumerate([("9", "项发现 · 6 项中等 / 3 项低风险"), ("13", "项隔离检查 · 5 项复现风险"), ("0", "本轮实际修复的应用风险")]):
-    gap = 22
-    width = (CW - 2 * gap) // 3
-    x = M + index * (width + gap)
-    rect((x, y, x + width, y + 166), "#F0F5F9", radius=14)
-    text_block(number, x + 25, y + 15, width - 50, "title", BLUE)
-    text_block(label, x + 25, y + 105, width - 50, "small", MUTED)
-y += 215
+def parse_markdown(text):
+    blocks, lines, index = [], text.splitlines(), 0
+    while index < len(lines):
+        line = lines[index].strip()
+        if not line:
+            index += 1
+            continue
+        if line.startswith("#"):
+            match = re.match(r"(#+)\s+(.+)", line)
+            blocks.append(("heading", len(match[1]), match[2]))
+            index += 1
+        elif line.startswith("|"):
+            rows = []
+            while index < len(lines) and lines[index].strip().startswith("|"):
+                cells = [c.strip() for c in lines[index].strip().strip("|").split("|")]
+                if not all(re.fullmatch(r":?-+:?", c) for c in cells):
+                    rows.append(cells)
+                index += 1
+            blocks.append(("table", rows))
+        else:
+            paragraphs = [line]
+            index += 1
+            while index < len(lines) and lines[index].strip() and not lines[index].lstrip().startswith(("#", "|")):
+                paragraphs.append(lines[index].strip())
+                index += 1
+            blocks.append(("paragraph", " ".join(paragraphs)))
+    return blocks
 
-lines = source.splitlines()
-i = 0
-paragraphs = 0
-tables = 0
-headings = []
-while i < len(lines):
-    line = lines[i].strip()
-    if not line or line.startswith("# "):
-        i += 1
+blocks = parse_markdown(source)
+y += text_block(blocks[0][2], M, y, CW, "title", NAVY) + 52
+index, intro = 1, True
+while index < len(blocks):
+    block = blocks[index]
+    if block[0] == "heading" and block[1] == 2 and block[2] == "发现":
+        heading("发现")
+        rows = [["ID / 严重度", "证据位置", "风险、前提与影响", "建议（未实施）"]]
+        index += 1
+        while index < len(blocks) and blocks[index][0] == "heading" and blocks[index][1] == 3:
+            finding_title = blocks[index][2]
+            findings.append(finding_title)
+            index += 1
+            paragraphs = []
+            while index < len(blocks) and blocks[index][0] == "paragraph":
+                paragraphs.append(blocks[index][1])
+                index += 1
+            assert paragraphs and paragraphs[-1].startswith("建议"), finding_title
+            match = re.match(r"(F\d+)\s+([^，]+)，(.+)", finding_title)
+            assert match, finding_title
+            identity = f"{match[1]} / {match[2]}\n{match[3]}"
+            evidence, risk = [paragraphs[0]], paragraphs[1:-1]
+            if match[1] in {"F04", "F06", "F09"}:
+                evidence.append(risk.pop(0))
+            rows.append([identity, evidence, risk, [paragraphs[-1]]])
+        table(rows, [.12, .23, .40, .25])
         continue
-    if line.startswith("### "):
-        title = clean(line[4:])
-        headings.append(title)
-        y += 20
-        height = len(wrap(title, fonts["h3"], CW - 58)) * 56 + 36
-        rect((M, y, W - M, y + height), "#EFF5F9", radius=10)
-        rect((M, y + 12, M + 7, y + height - 12), "#C78323" if "中等风险" in title else "#377C9D", radius=3)
-        text_block(title, M + 28, y + 18, CW - 58, "h3", INK, 56)
-        y += height + 30
-        i += 1
-    elif line.startswith("## "):
-        title = clean(line[3:])
-        headings.append(title)
-        y += 30
-        rect((M, y, W - M, y + 2), "#CCDCE8")
-        y += 32
-        y += text_block(title, M, y, CW, "h2", BLUE) + 22
-        i += 1
-    elif line.startswith("|"):
-        rows = []
-        while i < len(lines) and lines[i].strip().startswith("|"):
-            cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
-            if not all(re.fullmatch(r":?-+:?", c) for c in cells):
-                rows.append(cells)
-            i += 1
-        table(rows)
-        tables += 1
+    if block[0] == "heading":
+        intro = False
+        heading(block[2], block[1])
+    elif block[0] == "table":
+        table(block[1], [.20, .80] if len(block[1][0]) == 2 else [.08, .45, .47])
     else:
-        block = [line]
-        i += 1
-        while i < len(lines) and lines[i].strip() and not lines[i].lstrip().startswith(("#", "|")):
-            block.append(lines[i].strip())
-            i += 1
-        paragraph(" ".join(block))
-        paragraphs += 1
+        paragraph(block[1], bullet=intro)
+    index += 1
 
-y += 35
-rect((M, y, W - M, y + 2), "#CCDCE8")
-y += 32
-y += text_block("引用链接 · 对应正文编号", M, y, CW, "h2", BLUE) + 26
+heading("引用链接")
 for index, ref in enumerate(refs, 1):
-    y += text_block(f"〔{index}〕 {ref}", M, y, CW, "small", BLUE, 40) + 16
-y += 35
+    y += text_block(f"〔{index}〕 {ref}", M, y, CW, "small", INK, 39) + 14
+y += 28
+text_block("全文来源：docs/security/降噪助手安全审核报告-20261215.md", M, y, CW, "small", BLUE)
+y += 50
 digest = hashlib.sha256(source.encode()).hexdigest()
-rect((0, y, W, y + 185), "#102C45")
-text_block("全文来源：docs/security/降噪助手安全审核报告-20261215.md", M, y + 30, CW, "small", "#D2E5F1")
-text_block("源文 SHA-256：" + digest, M, y + 78, CW, "small", "#A6C1D5", 38)
-y += 185
+y += text_block("源文 SHA-256：" + digest, M, y, CW, "small", INK, 39)
+y += 90
+
+# Preserve every original paragraph and table cell; finding titles move into column one.
+expected = [b[1] for b in blocks if b[0] == "paragraph"]
+for block in blocks:
+    if block[0] == "table":
+        expected.extend(cell for row in block[1][1:] for cell in row)
+missing = [value for value in expected if value not in rendered_paragraphs]
+assert not missing, missing
+assert len(findings) == 9 and rendered_rows == 39, (len(findings), rendered_rows)
 
 image = Image.new("RGB", (W, int(y)), "white")
 draw = ImageDraw.Draw(image)
-for op in ops:
-    if op[0] == "rect":
-        _, box, fill, outline, radius = op
-        draw.rounded_rectangle(box, radius=radius, fill=fill, outline=outline, width=1)
+for operation in ops:
+    if operation[0] == "rect":
+        _, box, fill, outline = operation
+        draw.rectangle(box, fill=fill, outline=outline, width=1)
     else:
-        _, pos, value, kind, color = op
+        _, pos, value, kind, color = operation
         draw.text(pos, value, font=fonts[kind], fill=color, anchor="lt")
 image.save(OUTPUT, optimize=True, dpi=(180, 180))
-image.crop((0, 0, W, 2300)).resize((900, 1035)).save(Path(tempfile.gettempdir()) / "denoise-report-preview.png")
-image.crop((0, max(0, image.height - 2300), W, image.height)).resize((900, 1035)).save(Path(tempfile.gettempdir()) / "denoise-report-end-preview.png")
-assert sum(h.startswith("F0") for h in headings) == 9
-assert tables == 3
-print(f"Created: {OUTPUT}\nDimensions: {W} x {image.height}\nParagraphs: {paragraphs}; tables: {tables}; findings: 9; references: {len(refs)}\nBytes: {OUTPUT.stat().st_size}")
+temp = Path(tempfile.gettempdir())
+for label, top in [("top", 0), ("table", 2400), ("end", image.height - 2400)]:
+    image.crop((0, top, W, top + 2400)).resize((1100, 1200)).save(temp / f"denoise-report-new-{label}.png")
+print(json.dumps({"output": str(OUTPUT), "dimensions": image.size, "bytes": OUTPUT.stat().st_size,
+                  "source_paragraphs": len([b for b in blocks if b[0] == "paragraph"]),
+                  "findings": len(findings), "body_rows": rendered_rows, "references": len(refs),
+                  "missing_paragraphs_or_cells": len(missing), "source_sha256": digest,
+                  "preview_directory": str(temp)}, ensure_ascii=False, indent=2))
