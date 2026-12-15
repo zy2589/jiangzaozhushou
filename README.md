@@ -2,6 +2,10 @@
 
 本分支保存清理后的 macOS 源码，支持本地音频、视频和链接下载降噪，也支持通过 DaVinci Resolve 脚本处理时间线音频。
 
+当前维护分支为 [macos-cleanup-20261214](https://github.com/zy2589/jiangzaozhushou/tree/macos-cleanup-20261214)。这是源码分支，未附带可下载安装的 Mac 应用，也不包含自动构建流程。此前仓库中的 Windows 发布包和历史说明不代表本分支的 Mac 发行状态。
+
+本地素材的降噪由本机 DeepFilterNet 完成。链接下载需要联网，网页解析还可能获取 yt-dlp 的外部 JavaScript 组件。
+
 ## 文件说明
 
 - `denoise_assistant.py` 为应用界面、下载和降噪处理。
@@ -36,6 +40,8 @@ python3 launch_assistant.pyw
 
 打开 Resolve 项目，在“工作区 → 脚本 → Utility”中运行“降噪助手-修复版”。助手收到连接后自动读取当前时间线和音轨。选择要处理的音轨、调整降噪强度，再点击“生成降噪并添加到 DaVinci”。结果放入所选音轨的下一条音轨，保留原音轨。
 
+“只处理时间线 In/Out 标记范围”可缩小处理区间。成功写回时间线后，助手会按完成流程退出，Resolve 保持打开。脚本更新后请重新运行菜单脚本；菜单没有刷新时再重启 Resolve。
+
 从 Resolve 自动打开尚未运行的助手，需要已安装的 Mac 应用以及当前用户的启动项。启动项工具要求应用位于 `~/Applications/降噪助手.app`，且包含 `Contents/MacOS/DenoiseAssistant` 启动入口。满足条件时，可运行以下命令。
 
 ```bash
@@ -44,11 +50,17 @@ python3 macos_resolve_agent.py install
 
 运行 `python3 macos_resolve_agent.py remove` 可移除该启动项。仅运行源码、未安装启动项时，请先打开助手，再运行 Resolve 脚本。
 
+该启动项位于当前用户的 `~/Library/LaunchAgents/local.lucas.DenoiseAssistant.resolve.plist`，监视本地启动请求。安装后会跨登录保留。修改应用位置后，需要同步调整启动项。
+
 ## 本地素材和链接
 
 拖入素材或点击“添加素材”后即可处理。视频保留原画面并替换音轨，音频输出 WAV，结果保存在素材所在目录。支持下载音视频直链和 yt-dlp 可解析的页面链接。登录限制、地区限制和站点变化可能使下载失败。
 
 下载文件保存在 `~/Downloads/降噪助手下载`。设置和缓存位于 `~/Library/Application Support/DenoiseAssistant`。降噪结果中的人声保留程度受原始素材和降噪强度影响。
+
+Resolve 工作缓存位于 `Cache/DaVinciResolve`，超过 7 天的工作文件会自动清理。保留音频位于 `Cache/Retained`，不参与该自动清理。删除保留音频可能让已有 Resolve 项目出现媒体离线。
+
+结果文件使用“_降噪”后缀；同名文件已存在时会追加编号。视频主要采用原画面流复制，源容器不支持合成结果时会尝试输出 MKV。请在重要项目中复核成品时长、音画同步和声音质量。
 
 ## 本次修复
 
@@ -59,3 +71,9 @@ python3 macos_resolve_agent.py install
 - 改进网页下载进度和下载文件有效性检查。
 
 此前已进行本地音视频、批量处理、HTTPS 直链及测试网页下载检查。各公开视频平台和长视频音画同步尚未全面验证。历史审核报告仅用于记录当时的检查结果。
+
+## 安全审核状态
+
+2026 年 12 月 15 日开始对当前 Mac 源码及本机安装版重新审核，覆盖输入注入、文件边界、下载和网络、Resolve 通信、启动权限、依赖及制品。审核以先同步到远端的提交为基线，只执行检查，不修改应用源码或安装环境。
+
+现有 [SECURITY_AUDIT.md](SECURITY_AUDIT.md) 和 `SECURITY_AUDIT.png` 为历史材料，其中的 Windows 启动器、构建校验及依赖描述不能作为当前 Mac 安装版已通过审核的证据。新报告完成前，本分支不作“全面安全”或“没有高危问题”的结论。
