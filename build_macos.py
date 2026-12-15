@@ -117,7 +117,8 @@ def build() -> Path:
     for path in tools.iterdir():
         path.chmod(0o755)
 
-    subprocess.run(["clang", "-arch", "arm64", "-O2", "-Wall", "-Wextra", "-Werror",
+    subprocess.run(["clang", "-arch", "arm64", "-mmacosx-version-min=14.0",
+                    "-O2", "-Wall", "-Wextra", "-Werror",
                     str(ROOT / "ci/macos_launcher.c"), "-o", str(macos / "DenoiseAssistant")],
                    check=True)
     (resources.parent / "Info.plist").write_bytes(plistlib.dumps(dict(
@@ -126,12 +127,13 @@ def build() -> Path:
         CFBundleIdentifier="com.zy2589.denoiseassistant",
         CFBundlePackageType="APPL", CFBundleVersion="20261215",
         CFBundleShortVersionString="2026.12.15",
-        NSHighResolutionCapable=True, LSMinimumSystemVersion="12.0",
+        NSHighResolutionCapable=True, LSMinimumSystemVersion="14.0",
     )))
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     provenance = {
         "source_commit": commit,
         "target": pins["target"],
+        "minimum_macos": "14.0",
         "dependencies": pins,
         "included_sources": {name: sha256(resources / name) for name in SOURCE_FILES},
         "bundled_ffmpeg": False,

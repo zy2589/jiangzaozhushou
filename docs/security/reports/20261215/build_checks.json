@@ -1,0 +1,22 @@
+[
+  {
+    "check": "hash mismatch",
+    "result": "PASS"
+  },
+  {
+    "check": "size limit",
+    "result": "PASS"
+  },
+  {
+    "check": "HTTP redirect",
+    "result": "PASS"
+  },
+  {
+    "check": "HTTP initial URL",
+    "result": "PASS"
+  },
+  {
+    "check": "valid hash and verified cache reuse",
+    "result": "PASS"
+  }
+]

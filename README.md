@@ -32,7 +32,7 @@ python3 launch_assistant.pyw
 
 打开 [Build macOS Apple Silicon](https://github.com/zy2589/jiangzaozhushou/actions/workflows/build-macos.yml)，选择成功的构建，在 Artifacts 中下载 `DenoiseAssistant-macOS-arm64`。其中包含应用 ZIP、SHA-256 文件和 `BUILD-MANIFEST.json`。下载 Actions 构建产物需要登录 GitHub，产物保留 30 天。
 
-解压应用 ZIP，将“降噪助手.app”放到 `~/Applications`。这个版本适用于 Apple 芯片，Intel 构建尚未提供。应用使用临时签名，尚无 Developer ID 签名和 Apple 公证。
+解压应用 ZIP，将“降噪助手.app”放到 `~/Applications`。这个版本适用于 macOS 14 及以上的 Apple 芯片 Mac，Intel 构建尚未提供。最低系统版本同时考虑了随包 Tcl 9 拖放库的要求。应用使用临时签名，尚无 Developer ID 签名和 Apple 公证。
 
 应用自带 Python、Tk、DeepFilterNet、yt-dlp 和 Deno。FFmpeg 与 FFprobe 不随包分发，需要另行安装并让助手能够找到。Homebrew 用户可运行以下命令。
 

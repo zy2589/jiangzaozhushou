@@ -1,0 +1,67 @@
+[
+  {
+    "name": "S01 Lua executable mailbox",
+    "status": "CONFIRMED_RISK",
+    "detail": "Exact read_request evaluates a harmless global mutation twice despite identical id. Isolated Lua state only."
+  },
+  {
+    "name": "S02 Lua parameter escaping",
+    "status": "PASS",
+    "detail": "UTF-8, quotes, backslash, newline and NUL stay inside serialized Lua string."
+  },
+  {
+    "name": "S03 table key validation",
+    "status": "PASS",
+    "detail": "Non-identifier table key rejected."
+  },
+  {
+    "name": "S04 normal cache retention",
+    "status": "PASS",
+    "detail": "Only expired work WAV removed; recent, Retained and directly linked target kept."
+  },
+  {
+    "name": "S05 ancestor symlink cache",
+    "status": "CONFIRMED_RISK",
+    "detail": "Cache root symlink caused deletion outside lexical cache root. Temporary dummy file only."
+  },
+  {
+    "name": "S06 response path deletion",
+    "status": "CONFIRMED_RISK",
+    "detail": "Forged ExportAudio result caused unlink of dummy WAV outside requested cache job; no real mailbox used."
+  },
+  {
+    "name": "S07 download traversal filename",
+    "status": "PASS",
+    "detail": "../../escape.wav sanitized to basename within temporary download folder."
+  },
+  {
+    "name": "S08 private URL boundary",
+    "status": "CONFIRMED_RISK",
+    "detail": "Loopback HTTP URL reached mocked transport; no real network request performed."
+  },
+  {
+    "name": "S09 URL scheme validation",
+    "status": "PASS",
+    "detail": "file, gopher and javascript rejected before transport."
+  },
+  {
+    "name": "S10 media argv boundary",
+    "status": "PASS",
+    "detail": "Metacharacter filename remains one argument; no subprocess was launched."
+  },
+  {
+    "name": "S11 subprocess shell boundary",
+    "status": "PASS",
+    "detail": "Actual run_command uses argument array and shell=False default."
+  },
+  {
+    "name": "S12 output TOCTOU",
+    "status": "CONFIRMED_RISK",
+    "detail": "Symlink inserted after unique-name check allowed truncating a temporary outside target. Local attacker prerequisite."
+  },
+  {
+    "name": "S13 first-party syntax",
+    "status": "PASS",
+    "detail": "Four first-party Python files compile in memory. No GUI, startup hooks or installation executed."
+  }
+]
